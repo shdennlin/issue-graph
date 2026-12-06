@@ -6,42 +6,116 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [v2.1.0] - 2026-12-06
+
+Range: `v2.0.0..HEAD` — 34 non-merge commits, 86 files changed (+7095 / −1450).
+
+### What's New
+
+**New**
+- The issue detail panel gains an outline sidebar, a Resources section for Linear attachments and a full-screen shortcut, with a redesigned color scheme and rendered Mermaid diagrams.
+- A left-hand issue list that can be pinned, shown on hover, resized and sorted.
+- The Cmd+K quick switcher is larger and clearer, and can search issue descriptions and projects.
+- The project panel lists the issues under each milestone.
+- Press `f` on the canvas to re-center on the focused issue.
+- The Workstreams manager can be searched and sorted, flags stalled workstreams, and copies the `#id` together with the name when you click it.
+- Claude Code can create, list, edit and delete notes.
+
+**Improved**
+- The collapsed filter handle shows the active conditions and the visible/total issue count.
+- The Lifecycle editor has been redesigned.
+
+**Fixed**
+- Reloading the PWA no longer flashes white.
+- Switching tabs restores the viewport each tab was left at.
+- Pasted tables render correctly in notes.
+- The State filter now applies in chain isolation mode, and the stage view no longer draws a blocker twice.
+- Quick switcher results are more precise, and every recent item shows its details.
+- Settings shows plainly whether the webhook secret is set.
+
+### Developer changelog
+
+#### Features
+- **quick-switcher**: Cmd+K finds projects and opens their panel (`df56a10`)
+- **canvas**: `f` re-centers the camera on the focused issue (`06824f0`)
+- **project**: list each milestone's issues in the project panel (`d5a23b7`)
+- **search**: full-text search over issue descriptions in the quick switcher (`662f3f5`)
+- **ui**: enlarge the quick switcher, show row context, fix Cmd+F in the detail panel (`64fd430`)
+- **ui**: collapsed filter handle shows non-default summary and visible/total (`201835a`)
+- **ui**: left issue-list sidebar with pin/hover, resize, and sort-driven column (`418c839`)
+- **ui**: rework the Lifecycle editor and fix the Workstreams manager's empty state (`0b3bdb9`)
+- **workstreams**: searchable, sortable manager with aligned columns and stall signal (`8552a1d`)
+- **detail-panel**: outline sidebar, header reflow, full-screen shortcut (`4cec2ca`)
+- **detail-panel**: redesign colors/layout, Dracula markdown theme, Mermaid rendering (`cee9053`)
+- **mcp**: add notes CRUD tools `list_notes`, `create_note`, `update_note`, `delete_note` (`62ada66`)
+- **detail-panel**: add Resources section for Linear attachments (`f972368`)
+- **workstreams**: copy the `#id` along with the name when clicking a workstream's name (`09de78c`)
+
+#### Fixes
+- **views**: apply the State filter to chain isolation mode (`4f921af`)
+- **markdown**: isolate Mermaid's style block in a shadow root (`21dddf0`)
+- **detail-panel**: left-align outline indentation, resizable width, relocate Mermaid controls (`554404a`)
+- **settings**: show webhook secret set/unset as visible text, not placeholder (`a9993ef`)
+- **stage-render**: draw an issue on the workstream's own stage when it claims the state (`5d3cbbc`)
+- **stage-render**: draw each blocker once, on the stage of the issue it blocks (`9767abf`)
+- **notes**: render pasted box-drawing tables as real markdown tables (`aa0837d`)
+- **quick-switcher**: reject scattered fuzzy matches and expose match positions (`42bcd09`)
+- **quick-switcher**: show facts on every recent, not just the current tab's (`2749036`)
+- **tabs**: restore the camera a tab was left at, whichever way it is switched (`d180afc`)
+- **theme**: resolve the theme before first paint so a reloaded PWA page never flashes white (`5f0789c`)
+
+#### Style
+- **quick-switcher**: use the system's font and color tokens, simplify each row (`5353be2`)
+
+#### Documentation
+- **claude-code**: tell agents to sync the tracker state after a stage move (`c8270bf`)
+- add a reproducible CSV export demo (`257b40a`)
+- streamline bilingual project readmes (`2d364b6`)
+- improve milestone screenshot framing (`485ef6b`)
+- add Ko-fi and Buy Me a Coffee sponsor links (`9cbbbe5`)
+
+#### Chores
+- **plugin**: 0.4.0 (`a320ce8`), 0.4.1 (`543c65c`)
+
+---
+
 ## [v2.0.0] - 2026-10-10
 
-範圍：`v1.5.0..1bba0fd`，共 106 筆非 merge 提交、156 個檔案變更。
+Range: `v1.5.0..1bba0fd` — 106 non-merge commits, 156 files changed.
 
-### 使用者版本說明
+### What's New
 
-- **Workstreams 流程看板**：將相關議題集中管理，追蹤整個功能的階段、負責人與進度。階段可呈現議題、PR、筆記與附件，並提示停留過久或狀態不一致的情況。
-- **Claude Code 整合**：查看代理 session 的工作狀態；代理可讀取流程背景、更新進度，並依相依關係領取下一件工作。
-- **更清楚的變更通知**：通知顯示欄位變更前後值、留言摘要，以及新議題的狀態與優先度。支援獨立通知範圍與各 workspace 的歷史紀錄。
-- **更順暢的操作**：Linear 憑證支援自動更新；Raycast 跳轉使用預覽分頁；面板可調整字級，Workstream 名稱與編號可直接複製。
-- **進度與顯示修正**：正確處理 Linear 已完成或取消的議題，並修正筆記溢出、附件遺漏、面板布局及顏色問題。
+- **Workstreams pipeline board**: manage related issues together and track a whole feature's stage, owner and progress. Stages can show issues, PRs, notes and attachments, and flag work that has sat too long or whose state is inconsistent.
+- **Claude Code integration**: see what agent sessions are working on; agents can read pipeline context, update progress, and pick up the next piece of work according to dependencies.
+- **Clearer change notifications**: notifications show a field's before and after values, comment excerpts, and the state and priority of new issues. Separate notification scopes and per-workspace history are supported.
+- **Smoother operation**: Linear credentials refresh automatically; Raycast jumps use a preview tab; panels have adjustable font size, and a Workstream's name and number can be copied directly.
+- **Progress and display fixes**: issues Linear has completed or canceled are handled correctly, and note overflow, missing attachments, panel layout and color problems are fixed.
 
-### 開發者 changelog
+### Developer changelog
 
-| 類型 | 變更 | 代表提交 |
+| Type | Change | Representative commits |
 |---|---|---|
-| Features | Workstreams 總覽、流程看板、階段歷程與成員管理 | `f815e89`, `dbcfc37`, `b9dbc29` |
-| Features | 階段欄位、共用定義、Markdown 筆記與手動附件 | `f785039`, `fcd4e8e`, `91aa174`, `2330934` |
-| Features | Claude Code hooks、MCP 工具、啟動背景摘要與進度指令 | `de25693`, `125f9eb`, `eb00982`, `dc29217` |
-| Features | 依相依關係派工、session 歸屬與看板即時更新 | `e9fe20b`, `f8d5d55`, `1e78a3c` |
-| Features | 變更通知、範圍設定、歷史紀錄與欄位前後值 | `f3e640a`, `83aed72`, `3bff5a9`, `47e0dc0` |
-| Features | Linear token 自動更新與 workspace 隔離 | `e08de93`, `b2d6bfe` |
-| Features | 面板字級、Raycast 預覽分頁與內容分頁名稱 | `2f54c80`, `0acb21c`, `c3e38f0` |
-| Fixes | 完成判定、解除阻擋與完成回報重試 | `2c7f80e`, `5bbaa66` |
-| Fixes | 寫入路由與 token 使用一致 workspace；403 保留 token | `012563e`, `0e3b174` |
-| Fixes | 重新整理的變更偵測與通知可靠性 | `e9eae1d`, `afc4989` |
-| Fixes | 筆記布局、附件呈現、session 階段歸屬與顏色 | `ca9634f`, `11f8271`, `6c177bb`, `f22d8df` |
-| Fixes | 空白 API 回應處理與 workspace 寫入來源檢查 | `8a7aaa0`, `cc6e0f2` |
-| Refactoring | 流程歸屬 Workstream，統一階段設定為 `fields` | `4539cc4`, `762e692` |
-| Documentation | 補齊 Workstreams、plugin、Docker 與授權設計說明 | `9b915b2`, `b0437ea`, `5310d8d`, `3ee73a3` |
-| Chores | Claude Code plugin 更新至 0.2.0，集中版本來源 | `c63c639` |
+| Features | Workstreams overview, pipeline board, stage history and member management | `f815e89`, `dbcfc37`, `b9dbc29` |
+| Features | Stage fields, shared definitions, Markdown notes and manual attachments | `f785039`, `fcd4e8e`, `91aa174`, `2330934` |
+| Features | Claude Code hooks, MCP tools, startup context summary and progress commands | `de25693`, `125f9eb`, `eb00982`, `dc29217` |
+| Features | Dependency-aware dispatch, session attribution and live board updates | `e9fe20b`, `f8d5d55`, `1e78a3c` |
+| Features | Change notifications, scope settings, history and before/after field values | `f3e640a`, `83aed72`, `3bff5a9`, `47e0dc0` |
+| Features | Linear token auto-refresh and workspace isolation | `e08de93`, `b2d6bfe` |
+| Features | Panel font size, Raycast preview tab and content tab names | `2f54c80`, `0acb21c`, `c3e38f0` |
+| Fixes | Completion detection, unblocking and completion-report retry | `2c7f80e`, `5bbaa66` |
+| Fixes | Write routes and tokens use a consistent workspace; a 403 keeps the token | `012563e`, `0e3b174` |
+| Fixes | Change detection on refresh and notification reliability | `e9eae1d`, `afc4989` |
+| Fixes | Note layout, attachment rendering, session stage attribution and colors | `ca9634f`, `11f8271`, `6c177bb`, `f22d8df` |
+| Fixes | Empty API response handling and workspace write-origin check | `8a7aaa0`, `cc6e0f2` |
+| Refactoring | Pipeline belongs to the Workstream; stage configuration unified as `fields` | `4539cc4`, `762e692` |
+| Documentation | Workstreams, plugin, Docker and authorization design notes filled in | `9b915b2`, `b0437ea`, `5310d8d`, `3ee73a3` |
+| Chores | Claude Code plugin updated to 0.2.0, version source centralized | `c63c639` |
 
-### 升級注意事項
+### Upgrade notes
 
-Linear 授權改為依 workspace 保存，舊版共用憑證會被移除，使用者需在各 workspace **重新連線一次**。(`b2d6bfe`)
+Linear authorization is now stored per workspace and the old shared credential is removed, so users must **reconnect once** in each workspace. (`b2d6bfe`)
 
+---
 ---
 
 ## [v1.5.0] - 2026-09-16

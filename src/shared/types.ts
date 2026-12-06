@@ -103,6 +103,21 @@ export interface NormalizedPullRequest {
   mergedAt: string | null
 }
 
+/**
+ * Everything Linear calls an "attachment" on an issue — a hand-added link, a
+ * Slack thread, a Figma file, a linked PR — kept as-is rather than filtered
+ * down to pull requests the way `normalizePullRequests` does. Detail-view
+ * only: the bulk `ISSUES_QUERY` does not fetch `title`/`subtitle`, so this
+ * does not belong on `NormalizedIssue`.
+ */
+export interface NormalizedAttachment {
+  id: string
+  title: string | null
+  subtitle: string | null
+  url: string
+  sourceType: string | null
+}
+
 export interface NormalizedIssue {
   id: string
   identifier: string
@@ -558,4 +573,13 @@ export interface DetectedSchema {
   prefixes: Array<{ token: string; labels: NormalizedLabel[] }>
   orphans: NormalizedLabel[]
   otherGroups: Array<{ name: string; labels: NormalizedLabel[]; exclusive: boolean }>
+}
+
+/** One description-search hit from GET /api/search. The description itself
+ *  never leaves the server; only a one-line window around the match does. */
+export interface SearchHit {
+  identifier: string
+  snippet: string
+  /** Half-open [start, end) ranges inside `snippet` to highlight. */
+  ranges: [number, number][]
 }

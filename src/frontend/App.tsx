@@ -14,16 +14,19 @@ import {
   peekTabView,
   restoreViewportOnly,
   snapshotTab,
+  switchToTab,
 } from './store/tabStateStore'
 import { arrivedViaBareDeepLink, arrivedWithEmptyUrl, consumeJumpEntry, useUrlSync } from './store/urlSync'
 import { useTheme } from './hooks/useTheme'
 import { useFontSize } from './hooks/useFontSize'
 import { api } from './lib/api'
+import { findTarget } from './lib/findTarget'
 import { isTypingTarget } from './lib/isTypingTarget'
 import { GraphCanvas } from './components/GraphCanvas'
 import { TabBar } from './components/TabBar'
 import { Toolbar } from './components/Toolbar'
 import { FacetBar } from './components/facets/FacetBar'
+import { IssueListPanel } from './components/IssueListPanel'
 import { SyncBanner } from './components/SyncBanner'
 import { SavedViewSync } from './components/SavedViewSync'
 import { Onboarding } from './components/Onboarding'
@@ -71,6 +74,7 @@ export function App() {
   const shortcutsOpen = useViewStore((s) => s.shortcutsOpen)
   const notesOpen = useViewStore((s) => s.notesOpen)
   const workstreamsOpen = useViewStore((s) => s.workstreamsOpen)
+  const leftRailWidth = useViewStore((s) => s.leftRailWidth)
   const lifecycleEditorOpen = useViewStore((s) => s.lifecycleEditorOpen)
   const stagePanel = useViewStore((s) => s.stagePanel)
   const workstreamPanelId = useViewStore((s) => s.workstreamPanelId)
@@ -514,9 +518,7 @@ export function App() {
         const targetTab = ws.tabs[idx]
         if (!targetTab) return
         e.preventDefault()
-        if (targetTab.id === ws.activeTabId) return
-        if (ws.activeTabId) snapshotTab(ws.activeTabId)
-        ws.setActiveTab(targetTab.id)
+        switchToTab(targetTab.id)
         return
       }
       // Space / Enter — open the DetailPanel for the currently-focused
@@ -634,6 +636,17 @@ export function App() {
         s.setShowHierarchy(!s.showHierarchy)
         return
       }
+      // 'f' — center the camera on the focused issue. Pan only: no re-layout,
+      // no zoom change. Written as a guarded block rather than early returns,
+      // so Cmd/Ctrl+F (the canvas find, below) still reaches its own handler.
+      // With no focused issue or a typing target, the key falls through untouched.
+      if (e.key === 'f' && !e.metaKey && !e.ctrlKey && !e.altKey && !isTypingTarget(e.target as HTMLElement | null)) {
+        if (useViewStore.getState().focusedId) {
+          e.preventDefault()
+          useViewStore.getState().requestCenterOnFocus()
+          return
+        }
+      }
       // 'R' (Shift+R) — re-layout. Bumps layoutBump → dagre re-runs from
       // scratch (discards user-dragged positions) → camera follows. Works
       // in any view, doesn't require a focused issue.
@@ -691,8 +704,17 @@ export function App() {
         const canvas = document.querySelector('.canvas') as HTMLElement | null
         if (!canvas) return
         const active = document.activeElement
+        const panel = document.querySelector('aside.detail-panel')
         const focusInCanvas = active === canvas || (active && canvas.contains(active)) || active === document.body
-        if (focusInCanvas) {
+        // See lib/findTarget.ts: focus alone mistakes "reading the panel" for
+        // "looking at the canvas", because clicking panel text leaves body focused.
+        const target = findTarget({
+          panelOpen: panel !== null,
+          pointerOverPanel: panel?.matches(':hover') ?? false,
+          focusInPanel: !!(panel && active && panel.contains(active)),
+          focusInCanvas: !!focusInCanvas,
+        })
+        if (target === 'canvas') {
           e.preventDefault()
           const s = useViewStore.getState()
           if (s.inlineSearch.open) {
@@ -720,7 +742,7 @@ export function App() {
 
   const onQuickSwitcherActivate = (c: Candidate, openInNewTab: boolean) => {
     if (c.kind === 'tab') {
-      useWorkspaceStore.getState().setActiveTab(c.tabId)
+      switchToTab(c.tabId)
       return
     }
     if (c.kind === 'issue') {
@@ -749,14 +771,21 @@ export function App() {
           return
         }
       }
-      useWorkspaceStore.getState().setActiveTab(c.tabId)
+      switchToTab(c.tabId)
       useViewStore.getState().setFocusedId(c.identifier)
       if (wasDetailOpen) useViewStore.getState().setDetailPanelOpen(true)
       useViewStore.getState().requestPanToFocused()
       return
     }
+    if (c.kind === 'project') {
+      // Land in the tab that holds the project, then open its panel. The panel
+      // is mutex with the issue detail panel, and openProjectPanel handles that.
+      switchToTab(c.tabId)
+      useViewStore.getState().openProjectPanel(c.projectId)
+      return
+    }
     if (c.kind === 'note') {
-      useWorkspaceStore.getState().setActiveTab(c.tabId)
+      switchToTab(c.tabId)
       useViewStore.getState().setNotesOpen(true)
       useViewStore.getState().setFocusedNoteId(c.noteId)
       return
@@ -798,7 +827,18 @@ export function App() {
             A control that does nothing is worse than an absent one — it
             invites you to reach for it. The jump list takes the corner
             instead, which is the thing you actually pick from here. */}
-        {activeViewId !== 'workstream' && <FacetBar />}
+        {/* One rail for both, so the list sits directly under however tall the
+            filter panel currently is — FacetBar used to position itself
+            absolutely, and a second absolute panel could not know its height.
+            Same gate as the filter panel: the workstream view draws stages,
+            not the filtered issues, so a list of them would name cards that
+            are not on screen. */}
+        {activeViewId !== 'workstream' && (
+          <div className="left-rail" style={{ width: leftRailWidth }}>
+            <FacetBar />
+            <IssueListPanel />
+          </div>
+        )}
         {/* Beside FacetBar so its `position: absolute` resolves against the
             canvas, not the page — at the app root it sat under the toolbar.
             Only over the view it configures: a pipeline editor floating over

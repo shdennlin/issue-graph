@@ -140,6 +140,18 @@ export interface SnapshotDiff {
 }
 
 export const api = {
+  /** Description search. The workspace is explicit (`?w=`): the palette searches
+   *  every open tab's workspace, not just the current one. */
+  searchIssueText: async (
+    query: string,
+    workspaceId: string,
+    signal?: AbortSignal,
+  ): Promise<{ hits: import('@shared/types.js').SearchHit[]; indexing: boolean }> => {
+    const res = await fetch(`/api/search?q=${encodeURIComponent(query)}&w=${encodeURIComponent(workspaceId)}`, { signal })
+    if (!res.ok) return { hits: [], indexing: false }
+    const json = (await res.json()) as { data?: { hits?: import('@shared/types.js').SearchHit[]; indexing?: boolean } }
+    return { hits: json.data?.hits ?? [], indexing: json.data?.indexing ?? false }
+  },
   fetchGraph: () => http<GraphResponse>('/api/graph'),
   forceSync: () => http<{ ok: boolean; count: number; durationMs: number }>('/api/sync', { method: 'POST' }),
   resetCache: () =>
@@ -155,9 +167,13 @@ export const api = {
     }),
   getSyncScope: () => http<{ days: number }>('/api/sync/extend'),
   fetchIssueDetail: (identifier: string) =>
-    http<{ data: import('@shared/types.js').NormalizedIssue & { description: string | null; comments: import('@shared/types.js').IssueComment[] } }>(
-      `/api/issues/${encodeURIComponent(identifier)}`,
-    ),
+    http<{
+      data: import('@shared/types.js').NormalizedIssue & {
+        description: string | null
+        comments: import('@shared/types.js').IssueComment[]
+        attachments: import('@shared/types.js').NormalizedAttachment[]
+      }
+    }>(`/api/issues/${encodeURIComponent(identifier)}`),
   // ─── Write-back ───────────────────────────────────────────────────────────
   // The only two calls that change something outside this app. They live on
   // `api` for the same reason saved views do (see the note further down): this

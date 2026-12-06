@@ -18,7 +18,7 @@ import ReactFlow, {
   type Viewport,
 } from 'reactflow'
 import { useGraphStore } from '../store/graphStore'
-import { useViewStore } from '../store/viewStore'
+import { useViewStore, type ViewId } from '../store/viewStore'
 import { useSchemaStore } from '../store/schemaStore'
 import { registerViewportBridge } from '../store/tabStateStore'
 import { registerHistoryViewportSink, storeViewportInHistory } from '../store/urlSync'
@@ -121,14 +121,21 @@ function CanvasInner() {
   // Published for the filter panel to report. Counted here rather than derived
   // from applyFilters because container views add non-issue nodes and chain
   // isolation trims the set, so only the built graph knows what is on screen.
-  const issueNodeCount = useMemo(
-    () => built.nodes.reduce((n, node) => (node.type === 'issue' ? n + 1 : n), 0),
+  const issueNodeIds = useMemo(
+    () => built.nodes.filter((node) => node.type === 'issue').map((node) => node.id),
     [built.nodes],
   )
+  const issueNodeCount = issueNodeIds.length
   const setVisibleIssueCount = useViewStore((s) => s.setVisibleIssueCount)
+  const setVisibleIssueIds = useViewStore((s) => s.setVisibleIssueIds)
   useEffect(() => {
     setVisibleIssueCount(issueNodeCount)
   }, [issueNodeCount, setVisibleIssueCount])
+  // Same set, as ids, for the sidebar list. Kept in its own effect so a layout
+  // that moves nodes without changing membership still republishes cheaply.
+  useEffect(() => {
+    setVisibleIssueIds(issueNodeIds)
+  }, [issueNodeIds, setVisibleIssueIds])
 
   const [nodes, setNodes] = useState<RFNode[]>(built.nodes)
   // Include `measuredHeights ? 'm' : 'e'` so the post-measure re-layout pass is
@@ -396,13 +403,25 @@ function CanvasInner() {
   // so timing works the same way: wait for measuredHeights to settle so
   // RF's mount-time auto-fit can't override our setViewport.
   const pendingViewportRestoreRef = useRef<Viewport | null>(null)
+  // The view a tab-switch restore just put in place. Producer 2 reads it so the
+  // activeView change that restore causes is not mistaken for the user
+  // switching views. Cleared by whichever comes first: Producer 2 consuming it,
+  // or the restore being applied.
+  const skipViewFitForRef = useRef<ViewId | null>(null)
   useEffect(() => {
     return registerViewportBridge(
       () => rf.getViewport(),
       (vp) => {
         pendingViewportRestoreRef.current = vp
-        // Restore wins over any auto-fit that other producers queued.
+        // null = this switch restores nothing, but a restore queued by an
+        // earlier one must not survive to land on a different tab.
+        if (!vp) return
+        // Restore wins over any auto-fit that other producers queued — and
+        // over the one Producer 2 is about to queue because this very switch
+        // changed activeView. Without the skip, the restore was applied and
+        // then overwritten by a 600ms fit once layout settled.
         pendingFitViewRef.current = null
+        skipViewFitForRef.current = useViewStore.getState().activeView
       },
       () => {
         // Tab switch just restored the view store. Sync per-tab refs so
@@ -464,6 +483,12 @@ function CanvasInner() {
   }, [])
   useEffect(() => {
     if (!measuredHeights) return  // wait until layout has settled
+    // measuredHeights can still be the PREVIOUS layout's for one render after a
+    // view/tab switch — the reset effect that nulls it runs after this one.
+    // measuredSigRef only matches the current layout once the measure pass for
+    // it has finished, so a mismatch means "settled for something else": acting
+    // now would restore or fit against positions that are about to move.
+    if (measuredSigRef.current !== `${activeView}|${density}|${built.nodes.length}`) return
 
     const fitReq = pendingFitViewRef.current
     const restoreVp = pendingViewportRestoreRef.current
@@ -562,6 +587,7 @@ function CanvasInner() {
     if (restoreVp) {
       pendingFitViewRef.current = null
       pendingViewportRestoreRef.current = null
+      skipViewFitForRef.current = null
       rf.setViewport(restoreVp, { duration: 0 })
       return
     }
@@ -576,7 +602,7 @@ function CanvasInner() {
       pendingFitViewRef.current = null
       fitToBuiltBounds({ padding: fitReq.padding, duration: 600, densityFit: true })
     }
-  }, [measuredHeights, rf, focusedId, built, fitToBuiltBounds, activeView, deepLinkFocusFallbackArmed, clearDeepLinkFocusFallback, setActiveView])
+  }, [measuredHeights, rf, focusedId, built, fitToBuiltBounds, activeView, density, deepLinkFocusFallbackArmed, clearDeepLinkFocusFallback, setActiveView])
 
   // Producer 1: first non-empty load. preserveFocus so that F5 / cold
   // start with a focusedId in the URL (or restored from tabStateStore)
@@ -603,6 +629,9 @@ function CanvasInner() {
   // the new view (e.g. focused issue has no design doc → not in
   // design-doc view).
   useEffect(() => {
+    const skip = skipViewFitForRef.current
+    skipViewFitForRef.current = null
+    if (skip === activeView) return
     if (nodes.length === 0) return
     pendingFitViewRef.current = { padding: 0.1, preserveFocus: true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -709,6 +738,25 @@ function CanvasInner() {
     }
   }, [panToFocusedSeq, focusedId, rf, storeApi])
 
+  // `f` key: center on the focused issue without touching layout or zoom.
+  // Unlike panToFocused above, this never raises zoom and never animates
+  // (house style: no animation on programmatic pan). Walks the parent chain
+  // for the same reason as the other focus paths: nested views (milestone →
+  // backdrop) would otherwise pan to the wrong place.
+  const centerOnFocusSeq = useViewStore((s) => s.centerOnFocusSeq)
+  const lastCenterSeqRef = useRef(centerOnFocusSeq)
+  useEffect(() => {
+    if (lastCenterSeqRef.current === centerOnFocusSeq) return
+    lastCenterSeqRef.current = centerOnFocusSeq
+    if (!focusedId) return
+    const node = rf.getNode(focusedId)
+    if (!node) return
+    const { x: absX, y: absY } = resolveAbsolutePosition(node, (id) => rf.getNode(id))
+    const w = node.width ?? 320
+    const h = node.height ?? 110
+    rf.setCenter(absX + w / 2, absY + h / 2, { zoom: rf.getZoom(), duration: 0 })
+  }, [centerOnFocusSeq, focusedId, rf])
+
   // Auto-bump layout when chain isolation is *cleared* (chainRootIds goes
   // non-empty → empty). Without this, exiting chain mode keeps the chain
   // members' tightly-packed positions and the previously-hidden nodes get
@@ -783,13 +831,15 @@ function CanvasInner() {
   // Resolves to a single node OR edge id; the same set-builder below handles
   // both cases.
   const effectiveEdgeId = hoveredEdgeId ?? highlightedEdgeId
-  const effectiveNodeId = hoveredNodeId ?? highlightedNodeId ?? focusedId
+  // A row hovered in the sidebar counts as a hovered card (see listHoverId).
+  const listHoverId = useViewStore((s) => s.listHoverId)
+  const effectiveNodeId = hoveredNodeId ?? listHoverId ?? highlightedNodeId ?? focusedId
   // Highlight strength: 'soft' for transient hover or focus-based dim;
   // 'strong' for explicit click-pin isolation. Strong mode is for the user
   // who's actively tracing a chain — drops unrelated cards to near-invisible
   // and hides unrelated edges entirely so the chain reads cleanly. Hover
   // stays soft so quick scanning doesn't feel violent.
-  const isHovering = Boolean(hoveredEdgeId || hoveredNodeId)
+  const isHovering = Boolean(hoveredEdgeId || hoveredNodeId || listHoverId)
   const isPinned = !isHovering && Boolean(highlightedEdgeId || highlightedNodeId)
   const highlightStrength: 'soft' | 'strong' = isPinned ? 'strong' : 'soft'
 

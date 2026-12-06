@@ -633,9 +633,32 @@ a:hover { text-decoration: underline; }
   position: relative;
   border-left: 1px solid var(--node-border);
   background: var(--bg-elev);
-  overflow-y: auto;
+  /* Scrolling moved to .detail-body below — the panel itself no longer
+     scrolls, which is what lets the outline sit at a fixed spot against
+     the panel's own edge instead of scrolling away with the content (see
+     .detail-outline-zone). Flex column so header/source-link keep their
+     natural height and .detail-body (flex: 1) takes what's left. */
+  display: flex;
+  flex-direction: column;
   padding: 14px;
   font-size: var(--fs-base);
+}
+/* Wraps .detail-header + .detail-source-link — exists so its rendered
+   height can be measured (headAreaH) to position .detail-outline-zone
+   right below it without hardcoding an offset a wrapped multi-line title
+   would throw off. flex-shrink: 0 keeps it at its natural height even if
+   .detail-body ever has too little room to fully satisfy both. */
+.detail-head-area { flex-shrink: 0; }
+.detail-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  /* Pulls back out to the panel's own edges, then re-applies the same
+     inset as its own padding — so the scrollbar sits flush with the
+     panel edge instead of floating 14px in from it, while the content
+     keeps the same margins it always had. */
+  margin: 0 -14px -14px;
+  padding: 0 14px 14px;
 }
 
 /* Resize handle — invisible 6px strip on panel edge, cursor=col-resize, lights
@@ -658,9 +681,119 @@ a:hover { text-decoration: underline; }
 .resize-handle-left { left: -3px; }
 .detail-panel h2 { margin: 0 0 var(--sp-1); font-size: var(--fs-title); line-height: 1.3; }
 .detail-panel .section { margin-top: var(--sp-4); }
-.detail-panel .section h3 { margin: 0 0 var(--sp-2); font-size: var(--fs-base); font-weight: 600; color: var(--fg-muted); }
+/* Direct child only (`>`), not a plain descendant selector: a descendant
+   match also caught every <h3> that `marked` generates from a `###` line
+   inside rendered markdown (Description, comments, annotations) — those
+   live several levels deeper inside .desc-body / .detail-comment, not
+   straight under .section. That's why a markdown heading like "### 3.
+   Silent fallback…" rendered barely-visible grey while the body text
+   around it was full contrast: this rule's muted color was never meant for
+   it, it just also matched. The .section-head-row branch covers Annotations,
+   whose <h3> sits one level deeper (inside that row) than a plain section
+   title. */
+.detail-panel .section > h3,
+.detail-panel .section > .section-head-row > h3 {
+  font-size: var(--fs-base);
+  font-weight: 600;
+  color: var(--fg-muted);
+}
+.detail-panel .section > h3 { margin: 0 0 var(--sp-2); }
+/* Markdown headings inside rendered content — the Dracula "rainbow title"
+   convention (one hue per level), not this panel's muted chrome color.
+   Headings are the content's own structure; giving every level the same
+   flat --fg would have fixed the contrast bug but thrown away the level
+   distinction a reader uses to tell "### subsection" from "## section" at
+   a glance. */
+.desc-body h1, .detail-comment h1 { color: var(--md-pink); }
+.desc-body h2, .detail-comment h2 { color: var(--md-purple); }
+.desc-body h3, .detail-comment h3 { color: var(--md-red); }
+.desc-body h4, .detail-comment h4 { color: var(--md-orange); }
+.desc-body h5, .detail-comment h5 { color: var(--md-green); }
+.desc-body h6, .detail-comment h6 { color: var(--md-cyan); }
+.desc-body h1, .desc-body h2, .desc-body h3, .desc-body h4, .desc-body h5, .desc-body h6,
+.detail-comment h1, .detail-comment h2, .detail-comment h3, .detail-comment h4, .detail-comment h5, .detail-comment h6 {
+  margin: 0.8em 0 0.4em;
+}
 .detail-panel .row { display: flex; gap: var(--sp-2); padding: 2px 0; }
 .detail-panel .row .k { color: var(--fg-muted); min-width: 80px; }
+
+/* State / Priority / Assignee — the three fields changed most often. Lays
+   their existing .row markup out side by side instead of stacked, so they
+   read as one compact control strip. Purely a layout wrapper: each .row
+   keeps its own label, write control and "filter only" button unchanged. */
+.detail-controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-4);
+}
+.detail-controls-row .row { padding: 0; }
+/* The 80px label column (.detail-panel .row .k) exists to align a vertical
+   stack of rows. Side by side that reserved width just bloats each row to
+   near the panel's full content width, so none fit on the same line —
+   not wrapping, just one-per-line at the panel's width. Drop it here. */
+.detail-controls-row .row .k { min-width: 0; }
+
+/* Secondary metadata (Project, Milestone, Team, dates…) — a two-column
+   label/value grid instead of one stacked row per field. Each field now
+   renders its label and value as two direct grid children (no wrapping
+   .row div) so the grid can place them; --fg-faint for labels keeps them
+   a notch quieter than real values without re-using the "body text" muted
+   tone (see --fg-faint comment in tokens.css). */
+.meta-grid {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: var(--sp-3);
+  row-gap: 7px;
+  /* Without this, .meta-grid sits flush against .detail-controls-row above
+     it (no gap of its own, and .detail-controls-row .row has its vertical
+     padding zeroed out — see its own comment) — reads as one crowded block
+     instead of two separate groups. */
+  margin-top: var(--sp-3);
+  /* Grid's default stretch makes every value cell fill the whole 1fr
+     column. Invisible for a plain text value, but a value rendered as a
+     bordered/filled pill (Project's .detail-filter-link, see below) then
+     stretches into a big, out-of-place button bar. Values size to their
+     own content by default; .chips opts back into full width because it
+     needs the room to wrap multiple label chips. */
+  justify-items: start;
+}
+.meta-grid .k { color: var(--fg-faint); }
+.meta-grid .v.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+/* Base for any "one or more chips" value, wherever it's used (meta-grid's
+   Team/estimate-adjacent rows today, .detail-label-row below). */
+.chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.meta-grid .v.chips { justify-self: stretch; }
+
+/* Schema label fields (service/Type/horizon/affects/…) — each is a short
+   label + one or two chips, so group label+value as one unit and let units
+   wrap: 2-3 per line in a wide panel, one per line when docked narrow. No
+   fixed column count, so it never has to guess the right number for the
+   current width the way a rigid N-column grid would. */
+.detail-label-row {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--sp-5);
+  row-gap: 7px;
+  margin-top: 7px;
+}
+.detail-label-field {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.detail-label-field .k { color: var(--fg-faint); }
+
+/* A section's title paired with a collapse/expand toggle (Annotations today).
+   Plain .section h3 already carries its own bottom margin; inside this row
+   that margin moves to the row itself so the toggle button stays aligned
+   with the heading's baseline instead of sitting below it. */
+.detail-panel .section-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 var(--sp-2);
+}
+.detail-panel .section-head-row h3 { margin: 0; }
 
 /* Text-size cycle button — pairs the Type icon with a 2-char label
    (sm/md/lg/xl) so users can see the current grade without hovering for
@@ -699,13 +832,22 @@ a:hover { text-decoration: underline; }
 
    Border uses color-mix against --fg-muted so the line reads clearly in
    both light and dark themes — plain --node-border was too close to the
-   dark bg (~2 luminance steps) and tables read as floating text. */
+   dark bg (~2 luminance steps) and tables read as floating text.
+
+   Header/zebra used to be translucent --fg-muted overlays on whatever sat
+   behind them (the panel's own --bg-elev). At low alpha over a dark panel
+   that tint reads as almost nothing — the table barely separated from the
+   surrounding prose. Give the table a real surface (--chip-bg, the same
+   token chips/hover states use to say "this is a distinct, raised thing")
+   instead of a transparency trick, so it reads as a data surface rather
+   than text with thin lines drawn through it. */
 .note-preview table,
 .detail-panel table,
 .project-panel table {
   border-collapse: collapse;
   margin: 0.6em 0;
   font-size: 0.95em;
+  background: var(--chip-bg);
   border: 1px solid color-mix(in srgb, var(--fg-muted) 45%, transparent);
 }
 .note-preview th, .note-preview td,
@@ -719,13 +861,28 @@ a:hover { text-decoration: underline; }
 .note-preview thead th,
 .detail-panel thead th,
 .project-panel thead th {
-  background: color-mix(in srgb, var(--fg-muted) 18%, transparent);
+  background: color-mix(in srgb, var(--fg-muted) 25%, var(--chip-bg));
   font-weight: 600;
 }
 .note-preview tbody tr:nth-child(even) td,
 .detail-panel tbody tr:nth-child(even) td,
 .project-panel tbody tr:nth-child(even) td {
-  background: color-mix(in srgb, var(--fg-muted) 8%, transparent);
+  background: color-mix(in srgb, var(--fg-muted) 10%, var(--chip-bg));
+}
+
+/* Inline code (`foo`) — note-preview already had this; detail/project panel
+   markdown rendering (descriptions, comments) had no rule at all here, so an
+   inline code span fell back to the UA default: monospace font, no
+   background, no visible separation from surrounding prose. Text color is
+   Dracula pink, matching the user's own inline-code-pink.css Obsidian
+   snippet — background pill is this app's own convention, not Obsidian's. */
+.detail-panel code,
+.project-panel code {
+  background: var(--chip-bg);
+  color: var(--md-pink);
+  padding: 1px 4px;
+  border-radius: var(--radius-sm);
+  font-size: 0.9em;
 }
 
 /* Linear comments — card layout so each comment reads as a distinct block
@@ -760,23 +917,71 @@ a:hover { text-decoration: underline; }
   align-items: flex-start;
   gap: 6px;
 }
-/* Flex so the identifier pill can be aligned against the title text.
-   `align-items: center` is optimal for the common single-line case
-   (pill centers against the title's optical center). For multi-line
-   wrapped titles the pill sits in the vertical middle of the title
-   block — the same pattern Linear uses, reads as the badge being
-   anchored to the title as a whole rather than just the first line. */
+/* The icon cluster (text size, copy, maximize, full screen, outline,
+   close) — wraps to a second row of 2-3 icons in a narrow docked panel
+   instead of overflowing or crowding against the title, which shrinks to
+   make room for whichever row is widest rather than the other way
+   around. flex-shrink: 0 keeps icons themselves from being squashed; it's
+   the row count that adapts, not the icon size. */
+.detail-header-actions {
+  /* A fixed grid, not a flex row that only wraps if it has to — asked for
+     explicitly after the single-row version still read as too wide even
+     with plenty of room to spare, for the DOCKED panel, where width is
+     genuinely short supply. 3 columns always, however many buttons there
+     are (5 when the outline button isn't shown, leaving one empty cell
+     rather than reflowing into 2 columns — a shorter second row reads
+     fine; a whole relayout for one missing icon wouldn't). */
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  justify-content: end;
+  gap: 0;
+  flex-shrink: 0;
+}
+/* Modal and full screen have the opposite problem from docked: plenty of
+   width to spare, so the same compact 3x2 block that solves a cramped
+   docked header just looks small and disconnected up in the corner of a
+   much bigger one — back to a single row, which actually has room here. */
+.detail-panel.is-wide .detail-header-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 2px;
+}
+/* The wide single row's requested sequence (copy, maximize, full screen,
+   text size, outline, close) is just the buttons' own source order, so it
+   needs no CSS here — only the docked grid's sequence differs enough from
+   it to need explicit `order` (copy, text size, close / maximize, full
+   screen, outline — row-major over the 3 columns above) to not just be
+   the same buttons read left-to-right, top-to-bottom. */
+.detail-panel:not(.is-wide) .detail-action-copy { order: 0; }
+.detail-panel:not(.is-wide) .detail-action-textsize { order: 1; }
+.detail-panel:not(.is-wide) .detail-action-close { order: 2; }
+.detail-panel:not(.is-wide) .detail-action-maximize { order: 3; }
+.detail-panel:not(.is-wide) .detail-action-fullscreen { order: 4; }
+.detail-panel:not(.is-wide) .detail-action-outline { order: 5; }
+/* .icon-only's own padding (4px 6px) is sized for a toolbar button sitting
+   on its own; six of them in a row here added up to a visibly wide strip
+   next to the title for not much actual icon. Tighter padding, scoped to
+   this cluster only — .icon-only is used all over the app and this isn't
+   about shrinking it everywhere, just this one crowded spot. */
+.detail-header-actions .icon-only { padding: 3px 4px; }
+/* Was flex (badge + title as two row items), which put the badge in the
+   vertical middle of a wrapped multi-line title instead of beside its
+   first line — correct for a short title, but for a long one it reads as
+   the badge floating in its own column rather than "the id, then the
+   title". Floating the badge into the text flow instead makes the title
+   wrap around it like a paragraph with a leading inline element: shares
+   line one, continues at the left margin from line two on. `flow-root`
+   gives the float a containing block of its own height (a float doesn't
+   otherwise contribute to its parent's height). */
 .detail-header h2 {
   flex: 1;
   min-width: 0;
   margin: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
+  display: flow-root;
 }
+.detail-identifier { float: left; margin-right: 6px; }
 .detail-title-text {
-  flex: 1 1 auto;
-  min-width: 0;
+  display: inline;
 }
 /* Clickable rectangular pill — copies the identifier on click. A ✓ icon
    briefly appends during the 1.2s "copied" feedback window (rendered
@@ -786,9 +991,13 @@ a:hover { text-decoration: underline; }
 .detail-identifier {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   padding: 1px 6px;
-  border: 1px solid var(--node-border);
+  /* Border tints toward the issue's state color (set as --identifier-state
+     by the component) instead of a separate color block/rail elsewhere on
+     the card — same information, carried by a component that's already
+     there rather than a new decoration. */
+  border: 1px solid color-mix(in srgb, var(--identifier-state, var(--fg-muted)) 40%, var(--node-border));
   border-radius: 4px;
   background: var(--chip-bg);
   color: var(--fg-muted);
@@ -804,6 +1013,13 @@ a:hover { text-decoration: underline; }
   /* Vertical alignment is handled by the parent h2's `align-items:
      center` (flex). No vertical-align needed here. */
   transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.detail-identifier-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--identifier-state, var(--fg-muted));
 }
 .detail-identifier:hover {
   background: color-mix(in srgb, var(--accent) 12%, var(--chip-bg));
@@ -831,21 +1047,299 @@ a:hover { text-decoration: underline; }
   align-items: center;
   gap: 4px;
   font-size: var(--fs-meta);
+  /* Now flows inline right after the title text (see the h2 markup)
+     instead of sitting on its own row below it — a small gap so it
+     doesn't crowd whatever word the title happens to end on. */
+  margin-left: 8px;
+  vertical-align: baseline;
 }
 .detail-source-link svg { opacity: 0.7; }
 
-/* Wide mode — pops the panel out of the flex flow into a fixed overlay
-   on the right. The canvas behind it stays interactive (no backdrop) so
-   you can still pan/click underneath. Width is driven by inline style
-   (its own useResizable instance with `ig-detail-panel-wide-w` storage)
-   so users can drag the same left-edge handle to resize wide mode too. */
+/* Description outline — a slim floating bar over the content's own right
+   edge (Notion's outline, not a docked sidebar). Anchored to .detail-panel
+   itself, not .detail-body — .detail-panel no longer scrolls (that moved
+   to .detail-body, specifically so this could stay put at a fixed spot
+   against the panel's edge while the content scrolls underneath it,
+   instead of scrolling away with it).
+
+   .detail-outline-zone is the actual hover target: wider than the bar
+   itself so there's a generous, easy-to-find strip to reach for, invisible
+   on its own. The bar inside it is opacity: 0 / pointer-events: none at
+   rest and fades in on zone hover (or the bar's own focus-within, for
+   keyboard use) — `.is-pinned` (the header's list-icon toggle) forces it
+   visible regardless. */
+.detail-outline-zone {
+  position: absolute;
+  /* top set inline from the measured header height — see measureHeadArea */
+  right: 0;
+  bottom: 0;
+  width: 56px;
+  /* Without this, .detail-body (a later sibling, painted after this one
+     with no z-index of its own) draws over it — a code block, image or
+     mermaid diagram scrolled under this spot hid the bar instead of the
+     bar floating over it like everything else already does. */
+  z-index: 5;
+}
+.detail-outline {
+  position: absolute;
+  top: 12px;
+  right: 10px;
+  /* Width is also set inline per-render (DetailPanel.tsx state, dragged via
+     .detail-outline-resize-handle) — this is just the first-render default
+     before that state is read, and the floor/ceiling the drag clamps to. */
+  width: 150px;
+  min-width: 110px;
+  max-width: 340px;
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: var(--sp-2) 6px;
+  border-radius: var(--radius-md);
+  /* Translucent while it's just a hover-reveal — legible enough over busy
+     content for a quick peek without reading as a permanent panel. */
+  background: color-mix(in srgb, var(--bg-elev) 55%, transparent);
+  backdrop-filter: blur(6px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease, background 150ms ease;
+}
+.detail-outline-zone:hover .detail-outline,
+.detail-outline:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+/* Dragging the resize handle (see .detail-outline-resize-handle) moves the
+   pointer out over .detail-body, not this zone — without this, the
+   hover-reveal state (unpinned) would hide mid-drag the moment the cursor
+   left the 56px hover strip. DetailPanel.tsx adds this class for the
+   duration of the drag regardless of pinned state. */
+.detail-outline-zone.is-resizing .detail-outline {
+  opacity: 1;
+  pointer-events: auto;
+}
+/* Pinned is a different job: this is meant to stay up and be read/used
+   over whatever's scrolled underneath it (a comment's own table, code,
+   bold text — busy content), not glanced at for a second. The 55%-opacity
+   background and --fg-faint item color that work for a brief hover peek
+   turned out to wash out against that, nearly unreadable — see the
+   screenshot that flagged this. Pinned gets a near-solid background,
+   border, shadow, and full-contrast item text instead. */
+.detail-outline-zone.is-pinned .detail-outline {
+  opacity: 1;
+  pointer-events: auto;
+  background: color-mix(in srgb, var(--bg-elev) 96%, transparent);
+  border: 1px solid var(--node-border);
+  box-shadow: var(--shadow-md);
+}
+/* A custom handle, not native CSS `resize` — the native one only ever
+   draws its grip in the box's bottom-right corner, which here sits right
+   at the panel's own right edge (since .detail-outline is anchored via
+   `right`, not `left`) and reads as unreachable / easy to miss. This sits
+   bottom-left instead, next to the edge that actually moves when you drag
+   it (width grows left into the panel, right edge stays pinned). */
+.detail-outline-resize-handle {
+  /* The familiar diagonal-stripe grip a native `resize: horizontal`
+     textarea draws in its corner — mirrored left-right, since this one
+     lives in the bottom-LEFT corner (the native version always draws
+     bottom-right, which is exactly the edge that doesn't move here).
+     clip-path keeps the stripes inside a triangle matching that corner;
+     the box-shadow ring is what actually solves visibility against the
+     panel's translucent, content-bleeding-through background — a plain
+     --node-border line was nearly invisible without a pointer already on
+     it, which defeats a control whose job is to be noticed. Neutral
+     --fg-muted, not --accent: a resize grip isn't a call to action, it's
+     chrome, same as the native one it's standing in for. */
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 16px;
+  height: 16px;
+  cursor: ew-resize;
+  opacity: 0.8;
+  touch-action: none;
+  transition: opacity 120ms ease;
+}
+.detail-outline-resize-handle::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  clip-path: polygon(0 0, 0 100%, 100% 100%);
+  background-image: repeating-linear-gradient(
+    135deg,
+    var(--fg-muted) 0 1.5px,
+    transparent 1.5px 4px
+  );
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--bg) 50%, transparent);
+}
+.detail-outline-resize-handle:hover,
+.detail-outline-resize-handle.is-resizing {
+  opacity: 1;
+}
+.detail-outline-resize-handle:hover::before,
+.detail-outline-resize-handle.is-resizing::before {
+  background-image: repeating-linear-gradient(
+    135deg,
+    var(--fg) 0 1.5px,
+    transparent 1.5px 4px
+  );
+}
+/* Full contrast for every level once pinned, not just the section titles —
+   weight (bold for level 0, normal for the rest) is what carries the
+   hierarchy here, not a second, dimmer color on top of it. */
+.detail-outline-zone.is-pinned .detail-outline-item { color: var(--fg); }
+.detail-outline-item {
+  all: unset;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
+  width: 100%;
+  /* fg-muted, not fg-faint — this is the hover-peek state (pinned
+     overrides it below to full contrast), and fg-faint read as too dark
+     against the translucent background to use during a brief hover. */
+  color: var(--fg-muted);
+  padding: 2px 4px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: color 120ms ease, background 120ms ease;
+}
+.detail-outline-item:hover,
+.detail-outline-item:focus-visible {
+  color: var(--fg);
+  background: var(--chip-bg);
+}
+.detail-outline-item:focus-visible { outline: 1px solid var(--accent); }
+.detail-outline-title {
+  font-size: var(--fs-meta);
+  font-weight: 600;
+  color: var(--fg-faint);
+  text-align: left;
+  padding: 0 4px 4px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid var(--node-border);
+  width: 100%;
+}
+.detail-outline-icon { flex-shrink: 0; opacity: 0.85; }
+.detail-outline-text {
+  /* flex: 1 1 auto + min-width: 0 is what makes truncation track the
+     panel's actual (now resizable) width rather than a fixed px cap per
+     level — the item is already width: 100%, so the text just fills
+     whatever room padding-left/indent and the icon leave on it. */
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Level 0 = a panel section title (Hierarchy, Related, Description, …),
+   not a markdown heading — always the most prominent tier regardless of
+   what level a nested "### Foo" inside that section happens to use, since
+   section titles are the top of this outline's real hierarchy. A small
+   top margin groups each section's own content headings visually under
+   it, except the very first entry (nothing to separate it from). */
+.detail-outline-level-0 {
+  font-weight: 700;
+  margin-top: 6px;
+}
+.detail-outline-level-0:first-child { margin-top: 0; }
+/* Every tier is left-aligned to the panel edge (see .detail-outline and
+   .detail-outline-item above), so depth has to be real indentation —
+   `padding-left` per level — not just a narrower `max-width` under a
+   shared right edge. The latter used to make two same-level headings
+   with different text lengths look like they sat at different depths
+   (a short string under a right edge reads as "more indented" than a
+   long one, even though neither is). Font-size/weight/opacity remain a
+   secondary cue; indentation alone now tells levels apart correctly. */
+.detail-outline-level-1 { font-weight: 600; padding-left: 8px; }
+.detail-outline-level-2 { padding-left: 16px; }
+.detail-outline-level-3 { padding-left: 24px; }
+.detail-outline-level-4,
+.detail-outline-level-5,
+.detail-outline-level-6 { padding-left: 32px; }
+.detail-outline-level-0 .detail-outline-text,
+.detail-outline-level-1 .detail-outline-text { font-size: var(--fs-meta); }
+.detail-outline-level-2 .detail-outline-text { font-size: var(--fs-meta); }
+.detail-outline-level-3 .detail-outline-text { font-size: calc(var(--fs-meta) - 1px); }
+.detail-outline-level-4 .detail-outline-text,
+.detail-outline-level-5 .detail-outline-text,
+.detail-outline-level-6 .detail-outline-text { font-size: calc(var(--fs-meta) - 1px); opacity: 0.8; }
+/* "Comment N" markers — one per comment that actually has a heading in it,
+   inserted once right before that comment's own headings so it's clear
+   which comment they came from instead of all of Comments' headings
+   reading as one flat, undifferentiated list. A sub-tier of its own: less
+   prominent than a level-0 section title, but still a grouping label, not
+   real content like the headings under it. */
+.detail-outline-comment-marker {
+  font-weight: 500;
+  font-style: italic;
+  color: var(--fg-faint);
+  margin-top: 4px;
+}
+
+/* One row per Linear attachment ("Resources" section) — a hand-added Link,
+   a Slack thread, a PR, anything. Same baseline-icon pairing as
+   .detail-source-link above, stacked one per line instead of inline. */
+.detail-resource-link {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: var(--fs-meta);
+  color: var(--fg);
+}
+.detail-resource-link + .detail-resource-link { margin-top: 4px; }
+.detail-resource-link svg { opacity: 0.7; flex-shrink: 0; position: relative; top: 1px; }
+.detail-resource-subtitle { color: var(--fg-muted); }
+
+/* Wide mode — a centered modal, not a right-docked drawer. Was previously
+   `position: fixed; top: 0; right: 0; height: 100vh` with no backdrop: a
+   full-height strip pinned to the screen edge. Changed because the panel's
+   own relation links (hierarchy / blocks / related) jump to another issue
+   while reading one — the point of "maximize" here is "let me read this
+   one issue without losing the graph", not "replace the graph with a
+   sidebar". A centered modal with a dimmed backdrop keeps the canvas
+   present (if dark) behind it and gives a click-outside-to-close target;
+   a right-pinned full-height strip gave neither. Width is still driven by
+   inline style (its own useResizable instance, `ig-detail-panel-wide-w`
+   storage) so the same left-edge handle keeps working to resize it. */
 .detail-panel.is-wide {
   position: fixed;
-  top: 0;
-  right: 0;
-  height: 100vh;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  height: auto;
+  max-height: 86vh;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--node-border);
   z-index: 50;
-  box-shadow: -8px 0 24px color-mix(in srgb, var(--fg) 30%, transparent);
+  box-shadow: 0 32px 72px color-mix(in srgb, var(--bg) 55%, transparent);
+}
+/* Dimmed backdrop behind the modal — click it to exit wide mode (the panel
+   stays open, focused on the same issue; this only collapses the modal
+   back to the docked side panel). Sits just under the panel's z-index. */
+.detail-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 49;
+  background: color-mix(in srgb, var(--bg) 65%, transparent);
+}
+
+/* Full screen — a size preset on top of modal mode (toggled independently
+   of wideMode; see the component), not a mode of its own. Overrides the
+   dragged width with a near-viewport size and drops the modal's own
+   chrome (radius/border/shadow), since at this size it reads as a page,
+   not a floating card. */
+.detail-panel.is-wide.is-fullscreen {
+  width: 98vw !important;
+  max-width: 98vw;
+  height: 96vh;
+  max-height: 96vh;
+  border-radius: 0;
+  border: none;
+  box-shadow: none;
 }
 
 /* Text size — relative offsets from whatever the global font scale resolves
@@ -1547,6 +2041,17 @@ body[data-detail-wide='1'] .inline-search { display: none; }
   color: var(--fg-muted);
   padding: 4px 0 2px;
 }
+.project-panel-milestone-issue-list { list-style: none; margin: 0; padding: 4px 0 2px; display: flex; flex-direction: column; gap: 3px; }
+.project-panel-milestone-issue {
+  display: grid;
+  grid-template-columns: max-content 1fr max-content;
+  gap: var(--sp-2);
+  align-items: baseline;
+  font-size: var(--fs-meta);
+}
+.project-panel-milestone-issue-id { color: var(--fg-muted); font-variant-numeric: tabular-nums; }
+.project-panel-milestone-issue-title { color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-panel-milestone-issue-state { color: var(--fg-muted); }
 .project-panel-by-state { list-style: none; margin: 0; padding: 0; }
 .project-panel-by-state-row {
   display: flex;
@@ -2357,6 +2862,7 @@ label + .settings-help {
 .note-preview ul, .note-preview ol { margin: 0.5em 0; padding-left: 1.6em; }
 .note-preview code {
   background: var(--chip-bg);
+  color: var(--md-pink);
   padding: 1px 4px;
   border-radius: var(--radius-sm);
   font-size: 0.9em;
@@ -2397,19 +2903,160 @@ label + .settings-help {
 }
 .detail-panel pre code,
 .project-panel pre code,
-.note-preview pre code { padding: 0; background: transparent; }
+.note-preview pre code {
+  padding: 0;
+  background: transparent;
+  /* Reset off the pink `code` rule above — only an inline span should be
+     pink; a code block's own plain (non-keyword) text uses normal body
+     contrast, with only the four token classes below carrying color. */
+  color: var(--fg);
+}
+/* Dracula's actual token-color mapping (VS Code's dracula.json
+   tokenColors, cross-checked against the Obsidian port): keyword pink,
+   string yellow, constant/number purple, comment blue-gray italic. The
+   previous choice (accent/ok/warn/fg-muted) wasn't wrong, just a
+   different, unrelated palette — this one is intentionally Dracula's. */
 .detail-panel .syntax-keyword,
 .project-panel .syntax-keyword,
-.note-preview .syntax-keyword { color: var(--accent); font-weight: 600; }
+.note-preview .syntax-keyword { color: var(--md-pink); font-weight: 600; }
 .detail-panel .syntax-string,
 .project-panel .syntax-string,
-.note-preview .syntax-string { color: var(--ok); }
+.note-preview .syntax-string { color: var(--md-yellow); }
 .detail-panel .syntax-number,
 .project-panel .syntax-number,
-.note-preview .syntax-number { color: var(--warn); }
+.note-preview .syntax-number { color: var(--md-purple); }
 .detail-panel .syntax-comment,
 .project-panel .syntax-comment,
-.note-preview .syntax-comment { color: var(--fg-muted); font-style: italic; }
+.note-preview .syntax-comment { color: var(--md-comment); font-style: italic; }
+
+/* Mermaid diagrams AND large inline images share this chrome — fit-to-
+   viewport + drag/wheel pan-zoom, built by mermaidPanZoom.ts (the class
+   names predate images joining in, hence the name). Either can be bigger
+   than the panel (an architecture graph with a dozen nodes easily runs
+   1000px+ wide; so does a pasted screenshot), so this bounds it to a
+   reasonable inline height and lets the bounded box itself be the pan/zoom
+   surface, same shape as Notion's embeds. Small images (icons, avatars)
+   are left as plain <img> — see wireImagesIn's size threshold. */
+.mermaid-diagram {
+  position: relative;
+  margin: 0.6em 0;
+  background: var(--chip-bg);
+  border: 1px solid var(--node-border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.mermaid-viewport {
+  height: min(420px, 48vh);
+  min-height: 160px;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  position: relative;
+}
+.mermaid-viewport.is-dragging { cursor: grabbing; }
+.mermaid-stage {
+  transform-origin: 0 0;
+  will-change: transform;
+}
+.mermaid-toolbar {
+  /* Bottom-left, not bottom-right: a diagram/image near the panel's right
+     edge otherwise sits under .detail-outline-zone's hover strip, which
+     covers the controls before the pointer ever reaches them. */
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  display: flex;
+  gap: 4px;
+  opacity: 0.5;
+  transition: opacity 120ms ease;
+}
+.mermaid-diagram:hover .mermaid-toolbar,
+.mermaid-diagram:focus-within .mermaid-toolbar { opacity: 1; }
+.mermaid-btn {
+  all: unset;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--fg-muted);
+  background: color-mix(in srgb, var(--bg) 70%, transparent);
+  border: 1px solid var(--node-border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.mermaid-btn:hover { color: var(--fg); border-color: var(--fg-faint); }
+.mermaid-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.mermaid-error-text {
+  color: var(--danger);
+  font-size: var(--fs-meta);
+  margin-bottom: 4px;
+}
+.mermaid-error {
+  opacity: 0.7;
+}
+
+/* Expanded view — a single reused overlay (see getOverlay in
+   mermaidPanZoom.ts), not one per diagram. z-index clears the detail
+   panel's own modal mode (z-index 50) since "expand" can be clicked from
+   inside it. */
+.mermaid-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+}
+.mermaid-overlay.is-open { display: block; }
+.mermaid-overlay-backdrop {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--bg) 70%, transparent);
+}
+.mermaid-overlay-panel {
+  position: absolute;
+  inset: 4vh 4vw;
+  background: var(--bg-elev);
+  border: 1px solid var(--node-border);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 32px 72px rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+}
+.mermaid-overlay-viewport {
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+.mermaid-overlay-viewport.is-dragging { cursor: grabbing; }
+.mermaid-overlay-toolbar {
+  position: absolute;
+  right: 48px;
+  bottom: 16px;
+}
+.mermaid-overlay-toolbar .mermaid-btn {
+  width: 28px;
+  height: 28px;
+  font-size: 15px;
+}
+.mermaid-overlay-close {
+  all: unset;
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--fg-muted);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.mermaid-overlay-close:hover { color: var(--fg); background: var(--chip-bg); }
+
 .note-preview a { color: var(--accent); text-decoration: underline; }
 .note-preview a.issue-link {
   background: color-mix(in srgb, var(--accent) 12%, transparent);
@@ -3311,6 +3958,18 @@ label + .settings-help {
 }
 .facet-handle:hover .facet-handle-view { color: inherit; }
 
+.facet-handle-info {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+  font-size: var(--fs-meta);
+  color: var(--fg);
+}
+.facet-handle-info-text { font-weight: 600; white-space: nowrap; }
+.facet-handle-more { color: var(--fg-muted); font-variant-numeric: tabular-nums; }
+.facet-handle:hover .facet-handle-info { color: inherit; }
+
 .facet-handle-count {
   padding: 0 5px;
   border-radius: 999px;
@@ -4011,7 +4670,7 @@ label + .settings-help {
 .settings-error { color: var(--danger); font-size: var(--fs-meta); }
 
 /* Workstreams panel — the cross-feature overview. */
-.workstreams-modal { width: min(760px, 92vw); }
+.workstreams-modal { width: min(1120px, 94vw); }
 .workstream { border: 1px solid var(--node-border); border-radius: 6px; margin-bottom: 8px; }
 .workstream-head { display: flex; align-items: center; gap: 6px; padding: 6px 8px; }
 .workstream-toggle { background: none; border: 0; color: var(--fg-muted); cursor: pointer; padding: 0; }
@@ -4224,7 +4883,7 @@ button.stage-item:hover,
 
 /* The lifecycle editor is a centred modal — wider than the default, because
    a stage row carries two chip rows and a nudge field. */
-.lifecycle-modal { max-width: 640px; }
+.lifecycle-modal { max-width: none; width: min(1200px, 96vw); height: 92vh; max-height: 92vh; }
 
 /* Stage nudges, above the change log in the bell.
    Visually separated from the log rows because they are a different kind of
@@ -4796,8 +5455,6 @@ button.stage-notes-body:hover .stage-note-body { text-decoration: underline; }
 .lifecycle-field-label {
   margin-top: 8px;
   font-size: var(--fs-base);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   color: var(--fg-muted);
 }
 .lifecycle-stale {
@@ -4994,7 +5651,7 @@ button.stage-pill:hover .stage-item-text { text-decoration: underline; }
   margin-top: 5px;
 }
 /* Fixed so the sentences line up into a column that can be read down. */
-.lifecycle-glossary-row .lifecycle-field-chip { flex: 0 0 9em; justify-content: center; }
+.lifecycle-glossary-row .lifecycle-field-chip { flex: 0 0 13em; justify-content: center; white-space: nowrap; }
 .lifecycle-glossary-row input {
   flex: 1 1 auto;
   min-width: 0;
@@ -5122,4 +5779,658 @@ button.stage-pill:hover .stage-item-text { text-decoration: underline; }
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Workstreams manager. A row is two stacked pieces — the full title with its
+   dates under it, and the controls to the right — so a long title wraps instead
+   of being clipped at an input's edge. */
+.workstream-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.workstream-search {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border: 1px solid var(--node-border);
+  border-radius: 6px;
+  color: var(--fg-muted);
+}
+.workstream-search:focus-within { border-color: var(--accent); }
+.workstream-search input {
+  font-size: var(--fs-base);
+  flex: 1 1 0;
+  min-width: 0;
+  background: none;
+  border: 0;
+  outline: 0;
+  color: var(--fg);
+  padding: 6px 0;
+}
+.workstream-filter { flex: 0 0 auto; max-width: 160px; font-size: var(--fs-base); }
+.workstream-count {
+  margin-left: auto;
+  color: var(--fg-muted);
+  font-size: var(--fs-base);
+  font-variant-numeric: tabular-nums;
+}
+.workstream-head .workstream-toggle { padding-top: 3px; }
+.workstream-main { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.workstream-title-text {
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: left;
+  color: var(--fg);
+  font: inherit;
+  font-size: calc(var(--fs-base) + 2px);
+  font-weight: 500;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.workstream-title-text:hover { color: var(--accent); }
+.workstream-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  color: var(--fg-muted);
+  font-size: var(--fs-base);
+  font-variant-numeric: tabular-nums;
+}
+.workstream-num { color: var(--accent); }
+.workstream-main .workstream-summary {
+  padding: 0;
+  font-size: var(--fs-base);
+  line-height: 1.45;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.workstream-buttons { flex: 0 0 auto; display: flex; align-items: center; gap: 4px; }
+.workstream-head > .workstream-stage,
+.workstream-head > .workstream-progress { margin-top: 1px; }
+
+/* One grid template for the header row and every workstream row, so the columns
+   cannot drift apart. The title column is the only one that flexes; everything
+   else is fixed, which is what lets it wrap in full instead of being clipped. */
+.workstream-head,
+.workstream-colhead {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 132px 48px 72px 148px 100px 140px;
+  column-gap: 10px;
+  align-items: start;
+  padding: 8px 10px;
+}
+.workstream-colhead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg);
+  padding-top: 0;
+  padding-bottom: 4px;
+  color: var(--fg-muted);
+  font-size: var(--fs-base);
+}
+.workstream-head > .workstream-stage { max-width: none; width: 100%; }
+.workstream-head > .workstream-progress { text-align: right; font-size: var(--fs-base); }
+.workstream-head button { font-size: var(--fs-base); }
+.workstream-date {
+  display: flex;
+  flex-direction: column;
+  font-size: var(--fs-base);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+  white-space: nowrap;
+  margin-top: 1px;
+}
+.workstream-date-age { color: var(--fg-muted); }
+/* The one loud thing in the list. Everything else stays neutral so a row that
+   has overrun its stage is the only one that reads as warm. */
+.workstream-onstage {
+  margin-top: 1px;
+  font-size: var(--fs-base);
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
+  cursor: help;
+}
+.workstream-onstage.is-none { color: var(--fg-faint); cursor: default; }
+.workstream-onstage.is-stale { color: var(--warn); font-weight: 600; }
+.workstream-onstage.is-stale::before { content: '\25CF\00a0'; font-size: 0.7em; vertical-align: 0.1em; }
+/* The id rides behind the title instead of taking a line of its own. */
+.workstream-title-text .workstream-num {
+  margin-right: 8px;
+  color: var(--fg-faint);
+  font-size: var(--fs-base);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.workstream-buttons { justify-content: flex-end; }
+
+/* The modal is a fixed-height frame and only the body scrolls, so the title,
+   toolbar and column header stay put while a long list moves. */
+.workstreams-modal {
+  max-width: none;
+  height: 90vh;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.workstreams-modal .modal-body { flex: 1 1 0; min-height: 0; overflow-y: auto; }
+.workstreams-modal .settings-hint { font-size: var(--fs-base); color: var(--fg-faint); margin: 0 0 10px; }
+
+/* ---- Workstreams manager: one first-line centre for every column ----------
+   Each cell is 28px tall with its content centred, and the title and the dates
+   are padded so THEIR first line centres on the same y. Before this every
+   column carried its own `margin-top` nudge, and no two agreed. */
+.workstream-head { --row-h: 28px; }
+.workstream-head > * { margin-top: 0; }
+.workstream-head > .workstream-toggle,
+.workstream-head > .workstream-stage,
+.workstream-head > .workstream-progress,
+.workstream-head > .workstream-onstage,
+.workstream-head .workstream-buttons {
+  height: var(--row-h);
+  display: flex;
+  align-items: center;
+  padding-top: 0;
+  padding-bottom: 0;
+  box-sizing: border-box;
+}
+.workstream-head > .workstream-progress { justify-content: flex-end; }
+.workstream-head .workstream-buttons { justify-content: flex-end; gap: 6px; }
+.workstream-head .workstream-buttons > button {
+  height: var(--row-h);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.workstream-head .workstream-act { width: var(--row-h); padding: 0; }
+/* Title: 20px lines, 4px above, so the first line centres at 14px. */
+.workstream-title-text { line-height: 20px; padding-top: 4px; }
+.workstream-main .workstream-name { height: var(--row-h); box-sizing: border-box; }
+/* Dates: 18px lines, 5px above, same centre. */
+.workstream-date { margin-top: 0; padding-top: 5px; line-height: 18px; }
+
+/* Header cells follow what sits under them: a select's text starts after its
+   padding, and a number column is right-aligned all the way up. */
+.workstream-colhead > :nth-child(3) { padding-left: 10px; }
+.workstream-colhead > :nth-child(4) { text-align: right; }
+
+/* Scope: one segmented control instead of a checkbox pair. */
+.workstream-scope {
+  display: inline-flex;
+  border: 1px solid var(--node-border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.workstream-scope button {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--fg-muted);
+  font-size: var(--fs-base);
+  padding: 4px 12px;
+  cursor: pointer;
+}
+.workstream-scope button + button { border-left: 1px solid var(--node-border); }
+.workstream-scope button.is-on { background: var(--accent); color: var(--accent-fg); }
+
+.workstream-link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; text-decoration: underline; }
+
+/* ---- Lifecycle editor: the pipeline as a line, stages as collapsible rows ---- */
+.lifecycle-strip {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 0;
+}
+.lifecycle-strip li { display: flex; align-items: center; }
+/* The arrow between boxes is drawn, not typed, so it is not read out as text. */
+.lifecycle-strip li + li::before {
+  content: '';
+  width: 14px;
+  height: 1px;
+  background: var(--node-border);
+  margin: 0 2px;
+}
+.lifecycle-strip-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 4px 10px;
+  border: 1px solid var(--node-border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elev);
+  color: var(--fg);
+  font-size: var(--fs-base);
+  cursor: pointer;
+}
+.lifecycle-strip-stage:hover { border-color: var(--accent); }
+.lifecycle-strip-name { font-weight: 500; white-space: nowrap; }
+.lifecycle-strip-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+.lifecycle-strip-count {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-size: var(--fs-base);
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.lifecycle-notice {
+  margin: 0 0 10px;
+  padding: 6px 10px;
+  border-left: 2px solid var(--warn);
+  color: var(--fg-muted);
+  font-size: var(--fs-base);
+}
+
+.lifecycle-row { padding: 0; }
+.lifecycle-summary {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 16px 20px 150px minmax(0, 1fr) 200px 64px 28px;
+  align-items: center;
+  column-gap: 10px;
+  padding: 8px 10px;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--fs-base);
+  text-align: left;
+  cursor: pointer;
+}
+.lifecycle-summary:hover { background: var(--bg-elev); }
+.lifecycle-summary-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lifecycle-summary-command,
+.lifecycle-summary-states {
+  color: var(--fg-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lifecycle-summary-nudge { color: var(--fg-muted); font-variant-numeric: tabular-nums; text-align: right; }
+.lifecycle-body { padding: 4px 10px 10px 46px; border-top: 1px solid var(--node-border); }
+/* The command is the most actionable string on a stage; it gets a line to itself
+   and the full width, where it used to be clipped in a half-width box. */
+.lifecycle-command { display: block; width: 100%; margin-top: 8px; box-sizing: border-box; font-size: var(--fs-base); }
+/* A state another stage also expects: dotted underline, the same "more on
+   hover" convention used elsewhere in this modal. Not a warning. */
+.lifecycle-state-toggle.is-shared { border-bottom-style: dotted; }
+/* A hand-attached field nobody has defined for the agents. */
+.lifecycle-field-chip.is-undefined { border-color: var(--warn); }
+.lifecycle-field-chip.is-undefined::after { content: '?'; color: var(--warn); font-weight: 600; margin-left: 2px; }
+
+.lifecycle-glossary-title { display: flex; align-items: baseline; gap: 10px; }
+/* Said beside the heading, in the warning colour, because it is the only count
+   on this page that is a to-do rather than a fact. */
+.lifecycle-glossary-missing { color: var(--warn); font-variant-numeric: tabular-nums; }
+.lifecycle-builtin-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: var(--fs-base);
+  cursor: pointer;
+}
+.lifecycle-builtin-toggle:hover { color: var(--fg); }
+
+/* Same frame as the workstreams manager: the header stays put and only the body
+   scrolls, so the pipeline strip is not lost off the top of a long list. */
+.lifecycle-modal { display: flex; flex-direction: column; overflow: hidden; }
+.lifecycle-modal .modal-body { flex: 1 1 0; min-height: 0; overflow-y: auto; }
+
+/* The two intro paragraphs say what the page is, not what to do, so they sit a
+   step back — same treatment as the workstreams manager's hint. */
+.lifecycle-settings > .settings-hint { font-size: var(--fs-base); color: var(--fg-faint); margin: 0 0 8px; }
+.lifecycle-summary .lifecycle-strip-count { justify-self: end; }
+.lifecycle-glossary > .settings-hint { font-size: var(--fs-base); color: var(--fg-faint); margin: 2px 0 8px; }
+
+/* The editor head repeats what the summary row above already shows. */
+.lifecycle-body .lifecycle-pos { display: none; }
+.lifecycle-body .settings-hint { font-size: var(--fs-base); color: var(--fg-faint); margin: 6px 0 0; }
+.lifecycle-command { resize: vertical; font: inherit; font-size: var(--fs-base); line-height: 1.45; }
+
+/* ---- Lifecycle row: one grid for the header, closed rows and open rows ---- */
+.lifecycle-colhead,
+.lifecycle-summary {
+  display: grid;
+  grid-template-columns: 24px 20px 160px minmax(0, 1fr) 260px 96px 96px;
+  column-gap: 10px;
+  align-items: center;
+  padding: 8px 10px;
+}
+.lifecycle-colhead {
+  padding-top: 0;
+  padding-bottom: 4px;
+  color: var(--fg-muted);
+  font-size: var(--fs-base);
+}
+.lifecycle-colhead > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lifecycle-row:not(.is-open) .lifecycle-summary { cursor: pointer; }
+.lifecycle-row:not(.is-open) .lifecycle-summary:hover { background: var(--bg-elev); }
+.lifecycle-row.is-open .lifecycle-summary { align-items: start; }
+.lifecycle-chevron { background: none; border: 0; padding: 4px 0 0; color: var(--fg-muted); cursor: pointer; }
+.lifecycle-row.is-open .lifecycle-pos { padding-top: 6px; }
+.lifecycle-name-input,
+.lifecycle-nudge-input { width: 100%; box-sizing: border-box; height: 28px; font: inherit; font-size: var(--fs-base); }
+.lifecycle-row .lifecycle-command { margin-top: 0; }
+.lifecycle-states-edit { margin-top: 0; padding-top: 0; }
+.lifecycle-row-actions { display: flex; justify-content: flex-end; gap: 4px; }
+.lifecycle-row-actions button { width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+.lifecycle-summary-count { display: flex; justify-content: flex-end; }
+.lifecycle-body { padding: 0 10px 10px 54px; border-top: 0; }
+
+.lifecycle-any-state { color: var(--fg-faint); font-size: var(--fs-base); align-self: center; }
+/* Dotted underline: the convention used elsewhere in this modal for "more on hover". */
+.lifecycle-belongs-label { display: inline-block; margin-top: 0; border-bottom: 1px dotted var(--node-border); cursor: help; }
+.lifecycle-summary-nudge { text-align: left; }
+
+/* The pipeline strip, redrawn as ONE bar. It was eight separate bordered boxes
+   with a stub of line between them, each as tall as its content — so a stage
+   with a count stood taller than one without, and the "—" for "no limit" sat on
+   a different baseline from the badge. Now: a single outlined track, fixed
+   single-line cells divided by hairlines, the count a quiet chip on the same
+   line as the name, and nothing drawn for a stage that has no limit. */
+.lifecycle-strip {
+  flex-wrap: nowrap;
+  gap: 0;
+  border: 1px solid var(--node-border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--bg-elev);
+}
+.lifecycle-strip li { flex: 1 1 0; min-width: 0; }
+.lifecycle-strip li + li::before { content: none; }
+.lifecycle-strip li + li { border-left: 1px solid var(--node-border); }
+.lifecycle-strip-stage {
+  width: 100%;
+  height: 34px;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+}
+.lifecycle-strip-stage:hover { background: var(--chip-bg); }
+.lifecycle-strip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lifecycle-strip-nudge {
+  margin-left: auto;
+  color: var(--fg-faint);
+  font-size: var(--fs-base);
+  font-variant-numeric: tabular-nums;
+}
+/* A count is a fact, not an alarm: neutral chip, not the accent fill. */
+.lifecycle-strip-count {
+  background: var(--chip-bg);
+  color: var(--fg);
+  border: 1px solid var(--node-border);
+  min-width: 18px;
+  line-height: 16px;
+}
+.lifecycle-strip-stage .lifecycle-strip-count { margin-left: auto; }
+.lifecycle-strip-stage .lifecycle-strip-nudge + .lifecycle-strip-count { margin-left: 0; }
+.lifecycle-strip-stage .lifecycle-strip-count + .lifecycle-strip-nudge { margin-left: 6px; }
+
+/* Direction. Each divider carries a small right-pointing chevron, drawn as a
+   rotated box that borrows the bar's background to break the hairline behind
+   it — so the bar reads as a sequence, left to right, and not eight options. */
+.lifecycle-strip li { position: relative; }
+.lifecycle-strip li + li::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  left: -5px;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  background: var(--bg-elev);
+  border-top: 1px solid var(--fg-faint);
+  border-right: 1px solid var(--fg-faint);
+  transform: translateY(-50%) rotate(45deg);
+  pointer-events: none;
+}
+.lifecycle-strip li + li .lifecycle-strip-stage { padding-left: 16px; }
+
+/* ── Left rail: filter panel + issue list ─────────────────────────────────
+   The rail is click-through (pointer-events: none) and only its children catch
+   the pointer, so the empty strip below the list does not eat canvas drags.
+   `bottom` clears React Flow's zoom controls in the lower-left corner. */
+.left-rail {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  bottom: 176px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  pointer-events: none;
+}
+.left-rail > * { pointer-events: auto; }
+/* They used to position themselves in the corner; inside the rail the flow does. */
+.left-rail .facet-bar,
+.left-rail .facet-handle {
+  position: static;
+  flex-shrink: 0;
+}
+.left-rail .facet-bar { width: 100%; max-width: none; }
+
+.issue-list {
+  position: relative;
+  width: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: color-mix(in srgb, var(--bg-elev) 92%, transparent);
+  backdrop-filter: blur(6px);
+  border: 1px solid var(--node-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  overflow: hidden;
+}
+.issue-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 6px;
+  flex-shrink: 0;
+}
+.issue-list-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 2px;
+  background: none;
+  border: none;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+.issue-list-toggle:hover { color: var(--accent); }
+.issue-list-heading { color: var(--fg); font-size: var(--fs-base); font-weight: 600; }
+.issue-list-count {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+  font-size: var(--fs-meta);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.issue-list-sort {
+  margin-left: auto;
+  max-width: 110px;
+  background: transparent;
+  border: 1px solid var(--node-border);
+  border-radius: var(--radius-sm, 4px);
+  color: var(--fg-muted);
+  font-size: var(--fs-base);
+  padding: 1px 2px;
+}
+.issue-list-body {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 4px 4px;
+  border-top: 1px solid var(--node-border);
+}
+.issue-list-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 3px 6px;
+  background: none;
+  border: none;
+  border-radius: var(--radius-sm, 4px);
+  color: var(--fg);
+  font-size: var(--fs-base);
+  text-align: left;
+  cursor: pointer;
+}
+.issue-list-row:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.issue-list-row.is-focused {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.issue-list-dot { flex-shrink: 0; width: 7px; height: 7px; border-radius: 50%; }
+.issue-list-id {
+  flex-shrink: 0;
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+.issue-list-meta {
+  flex-shrink: 0;
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.issue-list-meta.is-time { min-width: 3ch; }
+.issue-list-meta.is-priority { display: inline-flex; align-items: center; justify-content: center; min-width: 3ch; }
+/* A state name is the longest thing that can sit here; capped so it cannot
+   take the title's room. */
+.issue-list-meta.is-state { max-width: 11ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.issue-list-meta.is-assignee { min-width: 3ch; font-weight: 600; }
+.issue-list-meta.is-none { font-weight: 400; opacity: 0.6; }
+.issue-list-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.issue-list-empty { padding: 8px 6px; color: var(--fg-muted); font-size: var(--fs-base); }
+
+/* Resize grips: thin hit areas on the list's right and bottom edges. */
+.issue-list-resize { position: absolute; z-index: 2; touch-action: none; }
+.issue-list-resize.is-x { top: 0; right: 0; bottom: 0; width: 6px; cursor: ew-resize; }
+.issue-list-resize.is-y { left: 0; right: 0; bottom: 0; height: 6px; cursor: ns-resize; }
+.issue-list-resize:hover,
+.issue-list-resize:active { background: color-mix(in srgb, var(--accent) 45%, transparent); }
+
+
+/* ── Quick switcher (Cmd+K) ───────────────────────────────────────────────
+   Every size and colour here is a system token, so the palette follows the
+   sm/md/lg font setting and the light/dark theme like everything else. It used
+   to hard-code 18/14/12/11/10px and read --panel-bg / --row-selected / --text,
+   none of which exist, so it rendered the fallback dark panel in light mode.
+
+   Hierarchy is carried by brightness and weight at (nearly) one size rather than
+   by shrinking or fading: title --fg, snippet a step down from it, facts
+   --fg-muted. --fg-faint is NOT used for anything meant to be read — in dark it
+   is #5c5e64 on #17181b, about 2.9:1, which is what made the facts line
+   disappear. It stays on separators and the placeholder only. */
+.qs-backdrop {
+  position: fixed; inset: 0; z-index: 10000;
+  display: flex; align-items: flex-start; justify-content: center;
+  padding-top: 9vh;
+  background: rgba(0, 0, 0, 0.4);
+}
+.qs-panel {
+  width: min(960px, 92vw); max-height: 78vh;
+  display: flex; flex-direction: column; overflow: hidden;
+  background: var(--bg-elev); color: var(--fg);
+  border: 1px solid var(--node-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md), 0 12px 40px rgba(0, 0, 0, 0.35);
+  font-family: var(--font-sans);
+}
+.qs-input {
+  border: none; outline: none; background: transparent; color: inherit;
+  padding: var(--sp-4) var(--sp-5);
+  font: inherit; font-size: var(--fs-title);
+}
+.qs-input::placeholder { color: var(--fg-faint); }
+.qs-list { overflow-y: auto; border-top: 1px solid var(--node-border); padding-bottom: var(--sp-2); }
+.qs-group {
+  padding: var(--sp-3) var(--sp-5) var(--sp-1);
+  color: var(--fg-muted); font-size: var(--fs-meta);
+  font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+}
+.qs-note, .qs-empty { padding: var(--sp-3) var(--sp-5); color: var(--fg-muted); font-size: var(--fs-base); }
+.qs-row {
+  display: flex; align-items: flex-start; gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-5);
+  cursor: pointer; font-size: var(--fs-base);
+}
+.qs-row:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.qs-row.is-selected {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.qs-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.qs-title {
+  color: var(--fg); font-weight: 500; line-height: 1.4;
+  font-size: calc(var(--fs-base) + 1px);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden; word-break: break-word;
+}
+.qs-snippet {
+  display: flex; align-items: flex-start; gap: var(--sp-2);
+  color: color-mix(in srgb, var(--fg) 78%, var(--bg-elev)); line-height: 1.45;
+}
+.qs-snippet > svg { flex-shrink: 0; margin-top: 3px; color: var(--fg-muted); }
+.qs-snippet > span {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden; word-break: break-word;
+}
+.qs-facts {
+  display: flex; align-items: center; gap: var(--sp-2);
+  color: var(--fg-muted); white-space: nowrap; overflow: hidden;
+}
+.qs-facts > span { overflow: hidden; text-overflow: ellipsis; }
+.qs-state { display: inline-flex; align-items: center; gap: var(--sp-1); flex-shrink: 0; font-weight: 500; }
+.qs-sep { color: var(--fg-faint); }
+.qs-scope {
+  flex-shrink: 0; align-self: flex-start;
+  padding: 1px var(--sp-2);
+  color: var(--fg-muted); font-size: var(--fs-meta);
+  border: 1px solid var(--node-border); border-radius: var(--radius-sm);
+  white-space: nowrap;
+}
+.qs-panel mark {
+  background: color-mix(in srgb, var(--warn) 38%, transparent);
+  color: inherit; border-radius: 2px;
 }

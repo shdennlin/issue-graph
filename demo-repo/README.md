@@ -23,3 +23,22 @@ REPO_PATH=/absolute/path/to/issue-graph/demo-repo
 
 Restart the dev server, hit `POST /api/sync`, and the design-doc view will
 populate.
+
+## CSV export screenshot demo
+
+From the repository root, build the frontend and start an instance using a
+fresh temporary SQLite database:
+
+```bash
+bun run build:web
+demo_db=$(LOG_LEVEL=error bun --no-env-file demo-repo/seed-csv-export.ts)
+SQLITE_PATH="$demo_db" PORT=31440 bun --no-env-file src/backend/index.ts
+```
+
+The seed contains three synthetic issues, two verification sub-issues, two sample PRs,
+one six-stage workstream, and two milestones. The API-key value is a placeholder for the cached demo.
+Open the views without refreshing from Linear:
+
+- [Workstreams](http://localhost:31440/?w=csv-demo&view=workstream&stream=1&state=completed,started,unstarted)
+- [Dependency](http://localhost:31440/?w=csv-demo&view=dependency&chain=CSV-103&hier=1&state=completed,started,unstarted)
+- [Milestone](http://localhost:31440/?w=csv-demo&view=milestone&state=completed,started,unstarted)

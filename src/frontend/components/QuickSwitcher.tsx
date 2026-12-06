@@ -1,16 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { FileText } from 'lucide-react'
 import { useQuickSwitcherStore } from '../store/quickSwitcherStore'
 import { useWorkspaceStore } from '../store/workspaceStore'
 import { useGraphStore } from '../store/graphStore'
 import { useNotesStore } from '../store/notesStore'
 import { getTabGraph } from '../store/tabStateStore'
 import { buildCandidates } from './quickSwitcher/buildCandidates'
-import { fuzzyMatch } from './quickSwitcher/fuzzyMatch'
+import { fuzzyIndices, fuzzyMatch } from './quickSwitcher/fuzzyMatch'
+import { resolveRecents } from './quickSwitcher/resolveRecents'
 import { rankCandidates } from './quickSwitcher/rankCandidates'
 import type { Candidate, RecentItem } from './quickSwitcher/types'
-import { stateColorVar, stateIcon } from '../lib/colors'
+import type { SearchHit } from '@shared/types.js'
+import { api } from '../lib/api'
+import { attachDescriptionHits, descriptionOnlyScore, type DescriptionMatch } from './quickSwitcher/descriptionHits'
+import { priorityLabelFor, stateColorVar, stateIcon } from '../lib/colors'
+import { formatRelative } from '../lib/relativeTime'
+import { useLocale } from '../i18n'
 
-const GROUP_ORDER: Candidate['kind'][] = ['issue', 'note', 'tab']
+const GROUP_ORDER: Candidate['kind'][] = ['issue', 'project', 'note', 'tab']
 const PER_GROUP_CAP = 20
 const TOTAL_CAP = 50
 
@@ -53,15 +60,53 @@ export function QuickSwitcher({ onActivate }: Props) {
     })
   }, [open, tabs, activeTabId, profiles, activeGraph, notes])
 
+  // Description search: titles are matched here, descriptions on the server
+  // (they are not in the graph payload by design). Debounced, one request per
+  // workspace that has an open tab, and keyed by the query it answered so a
+  // slow reply can never decorate the results of a later query.
+  const [descResult, setDescResult] = useState<{ query: string; byWorkspace: Record<string, SearchHit[]>; indexing: boolean } | null>(null)
+  const workspaceIds = useMemo(() => [...new Set(tabs.map((t) => t.workspaceId))], [tabs])
+  useEffect(() => {
+    const q = query.trim()
+    if (!open || q.length < 2) return
+    const ctl = new AbortController()
+    const timer = window.setTimeout(() => {
+      Promise.all(
+        workspaceIds.map((wid) =>
+          api.searchIssueText(q, wid, ctl.signal)
+            .then((r) => [wid, r] as const)
+            .catch(() => [wid, { hits: [] as SearchHit[], indexing: false }] as const),
+        ),
+      ).then((pairs) => {
+        if (ctl.signal.aborted) return
+        setDescResult({
+          query: q,
+          byWorkspace: Object.fromEntries(pairs.map(([w, r]) => [w, r.hits])),
+          indexing: pairs.some(([, r]) => r.indexing),
+        })
+      })
+    }, 180)
+    return () => { window.clearTimeout(timer); ctl.abort() }
+  }, [open, query, workspaceIds])
+
+  const descMatches = useMemo<Map<string, DescriptionMatch>>(() => {
+    if (!descResult || descResult.query !== query.trim()) return new Map()
+    const wsOfTab = (tabId: string) => tabs.find((t) => t.id === tabId)?.workspaceId
+    return attachDescriptionHits(candidates, wsOfTab, descResult.byWorkspace)
+  }, [descResult, query, candidates, tabs])
+
   // Score + group.
   const grouped = useMemo(() => {
-    const out: Record<Candidate['kind'], Candidate[]> = { issue: [], note: [], tab: [] }
+    const out: Record<Candidate['kind'], Candidate[]> = { issue: [], project: [], note: [], tab: [] }
     if (query.trim() === '') {
       return out
     }
-    const ranked = rankCandidates(candidates, query, activeTabId, (c) =>
-      fuzzyMatch(query, { label: c.label, identifier: c.kind === 'issue' ? c.identifier : null }),
-    )
+    const ranked = rankCandidates(candidates, query, activeTabId, (c) => {
+      const title = fuzzyMatch(query, { label: c.label, identifier: c.kind === 'issue' ? c.identifier : null })
+      if (title !== null) return title
+      const d = descMatches.get(c.id)
+      return d ? descriptionOnlyScore(d.order) : null
+    })
     let total = 0
     for (const c of ranked) {
       if (total >= TOTAL_CAP) break
@@ -70,14 +115,16 @@ export function QuickSwitcher({ onActivate }: Props) {
       total++
     }
     return out
-  }, [candidates, query, activeTabId])
+  }, [candidates, query, activeTabId, descMatches])
 
   const flat = useMemo<Candidate[]>(() => {
     if (query.trim() === '') {
-      return recents.map<Candidate>((r) => recentToCandidate(r))
+      // A recent is a label-only record; resolve it to the live candidate so the
+      // row shows current state/assignee and the click lands in a tab that exists.
+      return resolveRecents(recents, candidates, recentToCandidate)
     }
     return GROUP_ORDER.flatMap((k) => grouped[k])
-  }, [query, grouped, recents])
+  }, [query, grouped, recents, candidates])
 
   // react-hooks/set-state-in-effect: reset selection cursor whenever the
   // candidate list materially changes so the highlight doesn't point past
@@ -136,52 +183,43 @@ export function QuickSwitcher({ onActivate }: Props) {
   }
 
   const showingRecents = query.trim() === ''
+  const indexingNote = !showingRecents && descResult?.query === query.trim() && descResult.indexing
+
+  // The workspace tag only earns its space when it tells rows apart.
+  const showScope = new Set(candidates.map((c) => c.scopeLabel).filter(Boolean)).size > 1
 
   return (
     <div
+      className="qs-backdrop"
       role="dialog"
       aria-modal="true"
       aria-label="Quick switcher"
       onMouseDown={(e: React.MouseEvent<HTMLDivElement>) => { if (e.target === e.currentTarget) close() }}
-      style={{
-        position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)',
-        zIndex: 10000, display: 'flex', alignItems: 'flex-start',
-        justifyContent: 'center', paddingTop: '12vh',
-      }}
     >
-      <div
-        className="quick-switcher-panel"
-        style={{
-          width: 640, maxWidth: '92vw', maxHeight: '70vh',
-          background: 'var(--panel-bg, #1e1e1e)', color: 'var(--text, #eee)',
-          borderRadius: 8, boxShadow: '0 12px 40px rgba(0,0,0,0.4)',
-          display: 'flex', flexDirection: 'column', overflow: 'hidden',
-        }}
-      >
+      <div className="qs-panel">
         <input
           ref={inputRef}
+          className="qs-input"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={onKeyDown}
-          placeholder="Search issues, notes, tabs…"
-          style={{
-            border: 'none', outline: 'none', padding: '14px 18px',
-            fontSize: 16, background: 'transparent', color: 'inherit',
-          }}
+          placeholder="Search issues, projects, notes, tabs…"
         />
-        <div
-          ref={listRef}
-          style={{ overflowY: 'auto', borderTop: '1px solid var(--border, #333)' }}
-        >
+        <div ref={listRef} className="qs-list">
+          {indexingNote && (
+            <div className="qs-note">
+              Indexing issue descriptions (first sync) — description matches will appear shortly. Retype to refresh.
+            </div>
+          )}
           {flat.length === 0 && (
-            <div style={{ padding: 16, opacity: 0.6 }}>
+            <div className="qs-empty">
               {showingRecents ? 'No recents yet — start typing.' : 'No matches.'}
             </div>
           )}
           {showingRecents
             ? flat.map((c, i) => (
-                <Row key={c.id} idx={i} c={c} selected={i === selectedIdx}
-                     onClick={() => activate(i, false)} groupHeader={i === 0 ? 'Recent' : null} />
+                <Row key={c.id} idx={i} c={c} selected={i === selectedIdx} showScope={showScope}
+                     onClick={() => activate(i, false)} groupHeader={i === 0 ? 'Recent' : null} query="" descHit={null} />
               ))
             : GROUP_ORDER.flatMap((kind) => {
                 const list = grouped[kind]
@@ -195,8 +233,11 @@ export function QuickSwitcher({ onActivate }: Props) {
                     idx={offset + i}
                     c={c}
                     selected={offset + i === selectedIdx}
+                    showScope={showScope}
                     onClick={() => activate(offset + i, false)}
                     groupHeader={i === 0 ? GROUP_LABEL[kind] : null}
+                    query={query}
+                    descHit={descMatches.get(c.id)?.hit ?? null}
                   />
                 ))
               })}
@@ -208,64 +249,103 @@ export function QuickSwitcher({ onActivate }: Props) {
 
 const GROUP_LABEL: Record<Candidate['kind'], string> = {
   issue: 'Issues',
+  project: 'Projects',
   note: 'Notes',
   tab: 'Tabs',
 }
 
+/** Split `text` into runs, marking the characters the query matched on. */
+function Highlighted({ text, query }: { text: string; query: string }) {
+  const q = query.trim()
+  const idx = q ? fuzzyIndices(q, text) : null
+  if (!idx || idx.length === 0) return <>{text}</>
+  const hit = new Set(idx)
+  const out: React.ReactNode[] = []
+  let i = 0
+  while (i < text.length) {
+    const on = hit.has(i)
+    let j = i
+    while (j < text.length && hit.has(j) === on) j++
+    const run = text.slice(i, j)
+    out.push(on ? <mark key={i}>{run}</mark> : <span key={i}>{run}</span>)
+    i = j
+  }
+  return <>{out}</>
+}
+
+/** Paint explicit [start, end) ranges — the server already decided what matched. */
+function Ranges({ text, ranges }: { text: string; ranges: [number, number][] }) {
+  const out: React.ReactNode[] = []
+  let at = 0
+  ranges.forEach(([s, e], k) => {
+    if (s > at) out.push(<span key={`t${k}`}>{text.slice(at, s)}</span>)
+    out.push(<mark key={`m${k}`}>{text.slice(s, e)}</mark>)
+    at = e
+  })
+  if (at < text.length) out.push(<span key="tail">{text.slice(at)}</span>)
+  return <>{out}</>
+}
+
 function Row({
-  idx, c, selected, onClick, groupHeader,
+  idx, c, selected, onClick, groupHeader, query, descHit, showScope,
 }: {
   idx: number
   c: Candidate
   selected: boolean
   onClick: () => void
   groupHeader: string | null
+  query: string
+  descHit: SearchHit | null
+  showScope: boolean
 }) {
-  const issueState = c.kind === 'issue' ? c.state : null
+  const locale = useLocale()
+
+  // One line of facts, always in the same order: state, who, where, how urgent,
+  // how fresh. Labels are not here — a comma-joined run of them was the noisiest
+  // thing on the row and is no help picking between two issues.
+  const facts: React.ReactNode[] = []
+  if (c.kind === 'issue') {
+    if (c.state) {
+      facts.push(
+        <span key="state" className="qs-state" style={{ color: stateColorVar(c.state.type) }}>
+          <span aria-hidden>{stateIcon(c.state.type)}</span>
+          {c.state.name}
+        </span>,
+      )
+    }
+    if (c.assignee) facts.push(<span key="who">{c.assignee}</span>)
+    if (c.project) facts.push(<span key="proj">{c.project}</span>)
+    if (c.priority) facts.push(<span key="prio">{priorityLabelFor(c.priority, locale)}</span>)
+    if (c.updatedAt && Number.isFinite(c.updatedAt)) facts.push(<span key="when">{formatRelative(c.updatedAt)}</span>)
+  } else if (c.hint) {
+    facts.push(<span key="hint">{c.hint}</span>)
+  }
+
   return (
     <>
-      {groupHeader && (
-        <div style={{ padding: '6px 14px', fontSize: 11, opacity: 0.55, textTransform: 'uppercase' }}>
-          {groupHeader}
-        </div>
-      )}
+      {groupHeader && <div className="qs-group">{groupHeader}</div>}
       <div
         data-idx={idx}
+        className={`qs-row${selected ? ' is-selected' : ''}`}
         onMouseDown={(e) => { e.preventDefault(); onClick() }}
-        style={{
-          padding: '8px 14px', cursor: 'pointer',
-          background: selected ? 'var(--row-selected, #2a4a6a)' : 'transparent',
-          display: 'flex', alignItems: 'center', gap: 8,
-        }}
       >
-        <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          {c.label}
-        </span>
-        {issueState && (
-          <span
-            title={issueState.name}
-            style={{
-              fontSize: 11, padding: '1px 6px', borderRadius: 4,
-              display: 'inline-flex', alignItems: 'center', gap: 4,
-              color: stateColorVar(issueState.type),
-              border: `1px solid ${stateColorVar(issueState.type)}`,
-              whiteSpace: 'nowrap',
-            }}
-          >
-            <span aria-hidden>{stateIcon(issueState.type)}</span>
-            <span>{issueState.name}</span>
+        <div className="qs-main">
+          <span className="qs-title">
+            <Highlighted text={c.label} query={query} />
           </span>
-        )}
-        {c.hint && (
-          <span style={{ fontSize: 11, opacity: 0.55, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {c.hint}
-          </span>
-        )}
-        {c.scopeLabel && (
-          <span style={{ fontSize: 11, opacity: 0.7, padding: '1px 6px', border: '1px solid var(--border, #444)', borderRadius: 4 }}>
-            {c.scopeLabel}
-          </span>
-        )}
+          {descHit && (
+            <div className="qs-snippet">
+              <FileText size={13} aria-label="Description" />
+              <span><Ranges text={descHit.snippet} ranges={descHit.ranges} /></span>
+            </div>
+          )}
+          {facts.length > 0 && (
+            <div className="qs-facts">
+              {facts.flatMap((f, i) => (i === 0 ? [f] : [<span key={`sep${i}`} className="qs-sep" aria-hidden>·</span>, f]))}
+            </div>
+          )}
+        </div>
+        {showScope && c.scopeLabel && <span className="qs-scope">{c.scopeLabel}</span>}
       </div>
     </>
   )
@@ -278,13 +358,20 @@ function candidateToRecent(c: Candidate): RecentItem {
     label: c.label,
     tabId: c.tabId,
     scopeLabel: c.scopeLabel,
-    ref: c.kind === 'issue' ? c.identifier : c.kind === 'note' ? c.noteId : undefined,
+    ref:
+      c.kind === 'issue' ? c.identifier
+        : c.kind === 'project' ? c.projectId
+        : c.kind === 'note' ? c.noteId
+        : undefined,
   }
 }
 
 function recentToCandidate(r: RecentItem): Candidate {
   if (r.kind === 'issue') {
     return { kind: 'issue', id: r.id, label: r.label, identifier: String(r.ref ?? ''), tabId: r.tabId, scopeLabel: r.scopeLabel, hint: '' }
+  }
+  if (r.kind === 'project') {
+    return { kind: 'project', id: r.id, projectId: String(r.ref ?? ''), label: r.label, tabId: r.tabId, scopeLabel: r.scopeLabel, hint: '' }
   }
   if (r.kind === 'note') {
     return { kind: 'note', id: r.id, noteId: Number(r.ref ?? 0), label: r.label, tabId: r.tabId, scopeLabel: r.scopeLabel, hint: '' }
