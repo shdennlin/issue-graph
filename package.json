@@ -1,6 +1,6 @@
 {
   "name": "issue-graph",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Self-hosted issue dependency graph and workstream tracker with Linear and Claude Code integrations.",
   "license": "MIT",
   "private": true,
